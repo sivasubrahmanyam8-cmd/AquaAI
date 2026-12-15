@@ -4,8 +4,9 @@ import streamlit as st
 import pandas as pd
 
 # ==========================================
-# AQUAAI VERSION 7.1
+# AQUAAI VERSION 7.3
 # ROHU + CATLA FARMING CALCULATOR
+# ZERO DEFAULTS + AUTOMATIC FCR + INDIAN CURRENCY WORDS
 # ==========================================
 
 st.set_page_config(
@@ -31,18 +32,182 @@ div[data-testid="stMetric"] {
 </style>
 """, unsafe_allow_html=True)
 
+
+# ==========================================
+# 1. INDIAN CURRENCY TO WORDS
+# ==========================================
+
+ONES = [
+    "Zero", "One", "Two", "Three", "Four",
+    "Five", "Six", "Seven", "Eight", "Nine",
+    "Ten", "Eleven", "Twelve", "Thirteen",
+    "Fourteen", "Fifteen", "Sixteen",
+    "Seventeen", "Eighteen", "Nineteen"
+]
+
+TENS = [
+    "", "", "Twenty", "Thirty", "Forty",
+    "Fifty", "Sixty", "Seventy", "Eighty", "Ninety"
+]
+
+
+def under_thousand(n):
+    if n < 20:
+        return ONES[n]
+
+    if n < 100:
+        result = TENS[n // 10]
+        if n % 10:
+            result += " " + ONES[n % 10]
+        return result
+
+    result = ONES[n // 100] + " Hundred"
+
+    if n % 100:
+        result += " " + under_thousand(n % 100)
+
+    return result
+
+
+def indian_number_words(n):
+    if n == 0:
+        return "Zero"
+
+    if n < 0:
+        return "Minus " + indian_number_words(abs(n))
+
+    parts = []
+
+    crore = n // 10000000
+    n %= 10000000
+
+    lakh = n // 100000
+    n %= 100000
+
+    thousand = n // 1000
+    n %= 1000
+
+    if crore:
+        parts.append(indian_number_words(crore) + " Crore")
+
+    if lakh:
+        parts.append(under_thousand(lakh) + " Lakh")
+
+    if thousand:
+        parts.append(under_thousand(thousand) + " Thousand")
+
+    if n:
+        parts.append(under_thousand(n))
+
+    return " ".join(parts)
+
+
+def amount_in_words(amount):
+    amount = round(float(amount), 2)
+
+    negative = amount < 0
+    amount = abs(amount)
+
+    rupees = int(amount)
+    paise = round((amount - rupees) * 100)
+
+    if paise == 100:
+        rupees += 1
+        paise = 0
+
+    words = "Rupees " + indian_number_words(rupees)
+
+    if paise:
+        words += " and " + indian_number_words(paise) + " Paise"
+
+    words += " Only"
+
+    if negative:
+        words = "Minus " + words
+
+    return words
+
+
+def money_input(label, key, step=1000.0):
+    value = st.number_input(
+        label,
+        min_value=0.0,
+        value=0.0,
+        step=step,
+        key=key
+    )
+
+    st.caption(
+        f"Amount entered: ₹{value:,.2f} | "
+        f"{amount_in_words(value)}"
+    )
+
+    return value
+
+
+def rate_input(label, key, step=1.0):
+    value = st.number_input(
+        label,
+        min_value=0.0,
+        value=0.0,
+        step=step,
+        key=key
+    )
+
+    st.caption(
+        f"Rate entered: ₹{value:,.2f}/kg | "
+        f"{amount_in_words(value)} per kg"
+    )
+
+    return value
+
+
+def quantity_input(label, key, step=1.0):
+    return st.number_input(
+        label,
+        min_value=0.0,
+        value=0.0,
+        step=step,
+        key=key
+    )
+
+
+def show_money(label, amount):
+    st.metric(label, f"₹{amount:,.2f}")
+    st.caption(amount_in_words(amount))
+
+
+def money_table(data):
+    df = pd.DataFrame(data)
+    if "Amount (₹)" in df.columns:
+        df["Amount in words"] = df["Amount (₹)"].apply(
+            amount_in_words
+        )
+        df["Amount (₹)"] = df["Amount (₹)"].apply(
+            lambda x: f"₹{x:,.2f}"
+        )
+    return df
+
+
+# ==========================================
+# 2. TITLE
+# ==========================================
+
 st.title("🐟 AquaAI – Fish Farming Assistant")
+
 st.subheader(
-    "Version 7.1 | Rohu + Catla | Production, Feed, Expenses, Growth & Profit"
+    "Version 7.3 | Rohu + Catla | Automatic FCR | "
+    "Expenses | Growth | Profit"
 )
 
 st.info(
-    "Calculate fish production, feed requirements, pond lease, "
-    "individual farming expenses, growth performance and expected profit."
+    "All numeric inputs start at zero. Enter your actual farm details. "
+    "Financial amounts are displayed in Indian currency words."
 )
 
+
 # ==========================================
-# 1. FARM AND POND DETAILS
+# 3. FARM AND POND DETAILS
 # ==========================================
 
 st.header("1. Farm and Pond Details")
@@ -50,19 +215,17 @@ st.header("1. Farm and Pond Details")
 c1, c2, c3 = st.columns(3)
 
 with c1:
-    pond_acres = st.number_input(
-        "Pond area used (acres)",
-        min_value=0.1,
-        value=8.0,
-        step=0.5
+    pond_acres = quantity_input(
+        "Pond area used (acres)", "pond_acres", 0.5
     )
 
 with c2:
     farming_days = st.number_input(
         "Farming duration (days)",
-        min_value=1,
-        value=180,
-        step=30
+        min_value=0,
+        value=0,
+        step=30,
+        key="farming_days"
     )
 
 with c3:
@@ -72,8 +235,9 @@ with c3:
         f"{farming_months:.1f}"
     )
 
+
 # ==========================================
-# 2. ANNUAL LEASE CALCULATION
+# 4. LEASE CALCULATION
 # ==========================================
 
 st.header("2. Annual Pond Lease Calculation")
@@ -81,93 +245,74 @@ st.header("2. Annual Pond Lease Calculation")
 c1, c2 = st.columns(2)
 
 with c1:
-    annual_lease = st.number_input(
+    annual_lease = money_input(
         "Total annual pond lease (₹)",
-        min_value=0.0,
-        value=500000.0,
-        step=10000.0
+        "annual_lease",
+        10000
     )
 
-    total_lease_acres = st.number_input(
+    total_lease_acres = quantity_input(
         "Total leased pond area (acres)",
-        min_value=0.1,
-        value=23.0,
-        step=1.0
+        "total_lease_acres",
+        1
     )
 
 with c2:
-    lease_months = st.number_input(
+    lease_months = quantity_input(
         "Lease months allocated to this crop",
-        min_value=1.0,
-        max_value=24.0,
-        value=6.0,
-        step=1.0
+        "lease_months",
+        1
     )
 
-    lease_allocation_acres = st.number_input(
+    lease_allocation_acres = quantity_input(
         "Acres allocated for this crop",
-        min_value=0.1,
-        value=8.0,
-        step=0.5
+        "lease_allocation_acres",
+        0.5
     )
+
+lease_cost = 0.0
 
 if lease_allocation_acres > total_lease_acres:
-    st.error("Allocated pond area cannot exceed total leased area.")
-    st.stop()
+    if total_lease_acres > 0:
+        st.error("Allocated area cannot exceed total leased area.")
 
-annual_lease_per_acre = annual_lease / total_lease_acres
+elif total_lease_acres > 0:
+    lease_cost = (
+        annual_lease / total_lease_acres
+        * lease_allocation_acres
+        * lease_months / 12
+    )
 
-lease_cost = (
-    annual_lease_per_acre
-    * lease_allocation_acres
-    * lease_months / 12
-)
+show_money("Lease allocated to this crop", lease_cost)
 
-st.success(
-    f"Lease allocated to this crop: ₹{lease_cost:,.2f}"
-)
-
-st.caption(
-    "This is an accounting allocation based on pond area and crop duration. "
-    "It is not necessarily the actual cash payment made during this crop."
-)
 
 # ==========================================
-# 3. SPECIES AND SEED DETAILS
+# 5. FISH SEED DETAILS
 # ==========================================
 
 st.header("3. Fish Species and Seed Details")
-
-st.write(
-    "Enter zero seed quantity for a species you are not stocking."
-)
 
 st.subheader("🐟 Rohu Details")
 
 r1, r2, r3 = st.columns(3)
 
 with r1:
-    rohu_seed_kg = st.number_input(
-        "Rohu seed quantity (kg)",
-        min_value=0.0,
-        value=500.0,
-        step=50.0
+    rohu_seed_kg = quantity_input(
+        "Rohu seed quantity (kg)", "rohu_seed_kg", 50
     )
 
 with r2:
     rohu_pieces_per_kg = st.number_input(
         "Rohu pieces per kg",
-        min_value=1,
-        value=10,
-        step=1
+        min_value=0,
+        value=0,
+        step=1,
+        key="rohu_pieces"
     )
 
 with r3:
-    rohu_seed_price = st.number_input(
-        "Rohu seed price (₹/kg)",
-        min_value=0.0,
-        value=90.0,
-        step=5.0
+    rohu_seed_price = rate_input(
+        "Rohu seed price (₹/kg)", "rohu_seed_price", 5
     )
 
 r4, r5, r6 = st.columns(3)
@@ -175,26 +320,24 @@ r4, r5, r6 = st.columns(3)
 with r4:
     rohu_survival = st.slider(
         "Rohu survival (%)",
-        1,
-        100,
-        90,
+        0, 100, 0,
         key="rohu_survival"
     )
 
 with r5:
     rohu_target = st.number_input(
         "Rohu target weight (grams)",
-        min_value=1,
-        value=1000,
-        step=100
+        min_value=0,
+        value=0,
+        step=100,
+        key="rohu_target"
     )
 
 with r6:
-    rohu_selling_price = st.number_input(
+    rohu_selling_price = rate_input(
         "Rohu selling price (₹/kg)",
-        min_value=0.0,
-        value=120.0,
-        step=5.0
+        "rohu_selling_price",
+        5
     )
 
 st.divider()
@@ -204,27 +347,22 @@ st.subheader("🐟 Catla Details")
 k1, k2, k3 = st.columns(3)
 
 with k1:
-    catla_seed_kg = st.number_input(
-        "Catla seed quantity (kg)",
-        min_value=0.0,
-        value=0.0,
-        step=50.0
+    catla_seed_kg = quantity_input(
+        "Catla seed quantity (kg)", "catla_seed_kg", 50
     )
 
 with k2:
     catla_pieces_per_kg = st.number_input(
         "Catla pieces per kg",
-        min_value=1,
-        value=10,
-        step=1
+        min_value=0,
+        value=0,
+        step=1,
+        key="catla_pieces"
     )
 
 with k3:
-    catla_seed_price = st.number_input(
-        "Catla seed price (₹/kg)",
-        min_value=0.0,
-        value=90.0,
-        step=5.0
+    catla_seed_price = rate_input(
+        "Catla seed price (₹/kg)", "catla_seed_price", 5
     )
 
 k4, k5, k6 = st.columns(3)
@@ -232,37 +370,43 @@ k4, k5, k6 = st.columns(3)
 with k4:
     catla_survival = st.slider(
         "Catla survival (%)",
-        1,
-        100,
-        90,
+        0, 100, 0,
         key="catla_survival"
     )
 
 with k5:
     catla_target = st.number_input(
         "Catla target weight (grams)",
-        min_value=1,
-        value=1100,
-        step=100
+        min_value=0,
+        value=0,
+        step=100,
+        key="catla_target"
     )
 
 with k6:
-    catla_selling_price = st.number_input(
+    catla_selling_price = rate_input(
         "Catla selling price (₹/kg)",
-        min_value=0.0,
-        value=130.0,
-        step=5.0
+        "catla_selling_price",
+        5
     )
 
+
 # ==========================================
-# 4. SPECIES CALCULATIONS
+# 6. SPECIES CALCULATIONS
 # ==========================================
 
 rohu_count = rohu_seed_kg * rohu_pieces_per_kg
 catla_count = catla_seed_kg * catla_pieces_per_kg
 
-rohu_initial_weight = 1000 / rohu_pieces_per_kg
-catla_initial_weight = 1000 / catla_pieces_per_kg
+rohu_initial_weight = (
+    1000 / rohu_pieces_per_kg
+    if rohu_pieces_per_kg > 0 else 0
+)
+
+catla_initial_weight = (
+    1000 / catla_pieces_per_kg
+    if catla_pieces_per_kg > 0 else 0
+)
 
 rohu_survivors = rohu_count * rohu_survival / 100
 catla_survivors = catla_count * catla_survival / 100
@@ -275,8 +419,13 @@ catla_initial_biomass = (
     catla_survivors * catla_initial_weight / 1000
 )
 
-rohu_harvest = rohu_survivors * rohu_target / 1000
-catla_harvest = catla_survivors * catla_target / 1000
+rohu_harvest = (
+    rohu_survivors * rohu_target / 1000
+)
+
+catla_harvest = (
+    catla_survivors * catla_target / 1000
+)
 
 rohu_gain = max(0, rohu_harvest - rohu_initial_biomass)
 catla_gain = max(0, catla_harvest - catla_initial_biomass)
@@ -295,30 +444,24 @@ seed_cost = (
     + catla_seed_kg * catla_seed_price
 )
 
-if total_survivors <= 0:
-    st.error("Enter seed quantity for at least one fish species.")
-    st.stop()
+if rohu_seed_kg > 0 and rohu_pieces_per_kg == 0:
+    st.warning("Enter Rohu pieces per kg.")
+
+if catla_seed_kg > 0 and catla_pieces_per_kg == 0:
+    st.warning("Enter Catla pieces per kg.")
 
 if rohu_seed_kg > 0 and rohu_target <= rohu_initial_weight:
-    st.error("Rohu target weight must exceed its starting weight.")
-    st.stop()
+    st.warning("Rohu target weight must exceed starting weight.")
 
 if catla_seed_kg > 0 and catla_target <= catla_initial_weight:
-    st.error("Catla target weight must exceed its starting weight.")
-    st.stop()
+    st.warning("Catla target weight must exceed starting weight.")
+
 
 # ==========================================
-# 5. FEED CALCULATION
+# 7. FEED TYPE AND AUTOMATIC ESTIMATED FCR
 # ==========================================
 
-st.header("4. Feed Selection and Feed Cost")
-
-fcr = st.number_input(
-    "Expected Feed Conversion Ratio (FCR)",
-    min_value=0.1,
-    value=1.8,
-    step=0.1
-)
+st.header("4. Feed Selection and Automatic Estimated FCR")
 
 feed_type = st.selectbox(
     "Select feed type",
@@ -326,28 +469,91 @@ feed_type = st.selectbox(
         "Both traditional and commercial",
         "Traditional feed only",
         "Commercial feed only"
-    ]
+    ],
+    index=None,
+    placeholder="Select your feed type"
 )
 
+commercial_percentage = 0
+traditional_percentage = 0
+
 if feed_type == "Both traditional and commercial":
+
     commercial_percentage = st.slider(
         "Commercial feed percentage",
-        0,
-        100,
-        50
+        0, 100, 0
     )
-elif feed_type == "Commercial feed only":
-    commercial_percentage = 100
-else:
-    commercial_percentage = 0
 
-traditional_percentage = 100 - commercial_percentage
+    traditional_percentage = 100 - commercial_percentage
+
+elif feed_type == "Traditional feed only":
+
+    traditional_percentage = 100
+
+elif feed_type == "Commercial feed only":
+
+    commercial_percentage = 100
+
+
+st.subheader("Automatic FCR planning assumptions")
+
+st.caption(
+    "Illustrative planning values. These are not guaranteed FCRs. "
+    "Actual FCR depends on feed quality, pond conditions, fish health "
+    "and feeding management."
+)
+
+# Planning assumptions
+ROHU_TRADITIONAL_FCR = 2.5
+ROHU_COMMERCIAL_FCR = 1.6
+
+CATLA_TRADITIONAL_FCR = 2.4
+CATLA_COMMERCIAL_FCR = 1.7
+
+rohu_estimated_fcr = 0.0
+catla_estimated_fcr = 0.0
+
+if feed_type is not None:
+
+    rohu_estimated_fcr = (
+        traditional_percentage / 100 * ROHU_TRADITIONAL_FCR
+        + commercial_percentage / 100 * ROHU_COMMERCIAL_FCR
+    )
+
+    catla_estimated_fcr = (
+        traditional_percentage / 100 * CATLA_TRADITIONAL_FCR
+        + commercial_percentage / 100 * CATLA_COMMERCIAL_FCR
+    )
+
+fcr1, fcr2 = st.columns(2)
+
+with fcr1:
+    st.metric(
+        "Rohu estimated FCR",
+        f"{rohu_estimated_fcr:.2f}"
+    )
+
+with fcr2:
+    st.metric(
+        "Catla estimated FCR",
+        f"{catla_estimated_fcr:.2f}"
+    )
+
+rohu_planned_feed = rohu_gain * rohu_estimated_fcr
+catla_planned_feed = catla_gain * catla_estimated_fcr
+
+total_feed = rohu_planned_feed + catla_planned_feed
+
+
+# ==========================================
+# 8. FEED MIX AND FEED COST
+# ==========================================
+
+st.subheader("Feed ingredients and prices")
 
 rice_bran_percentage = st.slider(
     "Rice bran percentage in traditional feed",
-    0,
-    100,
-    50
+    0, 100, 0
 )
 
 groundnut_percentage = 100 - rice_bran_percentage
@@ -355,30 +561,19 @@ groundnut_percentage = 100 - rice_bran_percentage
 f1, f2, f3 = st.columns(3)
 
 with f1:
-    rice_bran_price = st.number_input(
-        "Rice bran price (₹/kg)",
-        min_value=0.0,
-        value=20.0,
-        step=1.0
+    rice_bran_price = rate_input(
+        "Rice bran price (₹/kg)", "rice_bran_price"
     )
 
 with f2:
-    groundnut_price = st.number_input(
-        "Groundnut cake price (₹/kg)",
-        min_value=0.0,
-        value=30.0,
-        step=1.0
+    groundnut_price = rate_input(
+        "Groundnut cake price (₹/kg)", "groundnut_price"
     )
 
 with f3:
-    commercial_price = st.number_input(
-        "Commercial pellet price (₹/kg)",
-        min_value=0.0,
-        value=35.0,
-        step=1.0
+    commercial_price = rate_input(
+        "Commercial pellet price (₹/kg)", "commercial_price"
     )
-
-total_feed = total_weight_gain * fcr
 
 commercial_feed = (
     total_feed * commercial_percentage / 100
@@ -401,120 +596,201 @@ groundnut_cost = groundnut_cake * groundnut_price
 commercial_cost = commercial_feed * commercial_price
 
 total_feed_cost = (
-    rice_bran_cost
-    + groundnut_cost
-    + commercial_cost
+    rice_bran_cost + groundnut_cost + commercial_cost
 )
 
+
 # ==========================================
-# 6. TOTAL EXPENSE ENTRIES
+# 9. ACTUAL FEED AND ACTUAL FCR
 # ==========================================
 
-st.header("5. 💰 Total Expense Entries")
+st.header("5. Actual Feed Consumption and Actual FCR")
 
 st.info(
-    "Enter your expected or actual expenses separately. "
-    "All entries are automatically included in the investment and profit calculation."
+    "Enter the total feed actually consumed since stocking "
+    "and the current sampled average weight of your fish. "
+    "AquaAI calculates actual biomass gain and actual FCR."
 )
 
-st.subheader("Farm operating expenses")
+actual_days = st.number_input(
+    "Days completed since stocking",
+    min_value=0,
+    max_value=max(0, int(farming_days)),
+    value=0,
+    step=15,
+    key="actual_days"
+)
+
+actual_feed_consumed = quantity_input(
+    "Total actual feed consumed (kg)",
+    "actual_feed_consumed",
+    10
+)
+
+actual_rohu_weight = 0.0
+actual_catla_weight = 0.0
+
+if rohu_seed_kg > 0:
+    actual_rohu_weight = quantity_input(
+        "Rohu current average sample weight (grams)",
+        "actual_rohu_weight",
+        10
+    )
+
+if catla_seed_kg > 0:
+    actual_catla_weight = quantity_input(
+        "Catla current average sample weight (grams)",
+        "actual_catla_weight",
+        10
+    )
+
+actual_rohu_gain = 0.0
+actual_catla_gain = 0.0
+
+if actual_rohu_weight > rohu_initial_weight:
+    actual_rohu_gain = (
+        rohu_survivors
+        * (actual_rohu_weight - rohu_initial_weight)
+        / 1000
+    )
+
+if actual_catla_weight > catla_initial_weight:
+    actual_catla_gain = (
+        catla_survivors
+        * (actual_catla_weight - catla_initial_weight)
+        / 1000
+    )
+
+actual_biomass_gain = actual_rohu_gain + actual_catla_gain
+
+actual_fcr = (
+    actual_feed_consumed / actual_biomass_gain
+    if actual_biomass_gain > 0 else None
+)
+
+st.subheader("Actual FCR result")
+
+a1, a2, a3 = st.columns(3)
+
+a1.metric(
+    "Actual feed consumed",
+    f"{actual_feed_consumed:,.1f} kg"
+)
+
+a2.metric(
+    "Measured biomass gain",
+    f"{actual_biomass_gain:,.1f} kg"
+)
+
+a3.metric(
+    "Actual FCR",
+    f"{actual_fcr:.2f}" if actual_fcr is not None else "Not available"
+)
+
+if actual_fcr is not None and feed_type is not None:
+
+    planned_gain = total_weight_gain
+
+    estimated_combined_fcr = (
+        total_feed / planned_gain
+        if planned_gain > 0 else 0
+    )
+
+    if estimated_combined_fcr > 0:
+
+        difference = actual_fcr - estimated_combined_fcr
+
+        st.write(
+            f"Estimated combined FCR: **{estimated_combined_fcr:.2f}**"
+        )
+
+        if difference < -0.05:
+            st.success(
+                "Actual FCR is lower than estimated FCR. "
+                "Your measured feed efficiency is better."
+            )
+
+        elif difference > 0.05:
+            st.warning(
+                "Actual FCR is higher than estimated FCR. "
+                "Check feed wastage, water quality, fish health "
+                "and feeding management."
+            )
+
+        else:
+            st.info("Actual FCR is close to the estimated FCR.")
+
+st.caption(
+    "Actual FCR is meaningful only when feed consumed and biomass gain "
+    "refer to the same period and the same fish population."
+)
+
+
+# ==========================================
+# 10. EXPENSE ENTRIES
+# ==========================================
+
+st.header("6. 💰 Total Expense Entries")
+
+st.info(
+    "Enter your expected or actual expenses. "
+    "Each amount is displayed in figures and Indian currency words."
+)
 
 e1, e2, e3 = st.columns(3)
 
 with e1:
-    labour_cost = st.number_input(
-        "Labour expenses (₹)",
-        min_value=0.0,
-        value=0.0,
-        step=1000.0,
-        key="labour_cost"
+    labour_cost = money_input(
+        "Labour expenses (₹)", "labour_cost"
     )
 
 with e2:
-    electricity_cost = st.number_input(
-        "Electricity and aeration (₹)",
-        min_value=0.0,
-        value=0.0,
-        step=1000.0,
-        key="electricity_cost"
+    electricity_cost = money_input(
+        "Electricity and aeration (₹)", "electricity_cost"
     )
 
 with e3:
-    diesel_cost = st.number_input(
-        "Diesel and fuel (₹)",
-        min_value=0.0,
-        value=0.0,
-        step=1000.0,
-        key="diesel_cost"
+    diesel_cost = money_input(
+        "Diesel and fuel (₹)", "diesel_cost"
     )
 
 e4, e5, e6 = st.columns(3)
 
 with e4:
-    medicine_cost = st.number_input(
-        "Medicine and water treatment (₹)",
-        min_value=0.0,
-        value=0.0,
-        step=1000.0,
-        key="medicine_cost"
+    medicine_cost = money_input(
+        "Medicine and water treatment (₹)", "medicine_cost"
     )
 
 with e5:
-    pond_preparation_cost = st.number_input(
-        "Pond preparation (₹)",
-        min_value=0.0,
-        value=0.0,
-        step=1000.0,
-        key="pond_preparation_cost"
+    pond_preparation_cost = money_input(
+        "Pond preparation (₹)", "pond_preparation_cost"
     )
 
 with e6:
-    fertilizer_cost = st.number_input(
-        "Fertilizer and pond manure (₹)",
-        min_value=0.0,
-        value=0.0,
-        step=1000.0,
-        key="fertilizer_cost"
+    fertilizer_cost = money_input(
+        "Fertilizer and pond manure (₹)", "fertilizer_cost"
     )
 
 e7, e8, e9 = st.columns(3)
 
 with e7:
-    equipment_cost = st.number_input(
-        "Equipment and maintenance (₹)",
-        min_value=0.0,
-        value=0.0,
-        step=1000.0,
-        key="equipment_cost"
+    equipment_cost = money_input(
+        "Equipment and maintenance (₹)", "equipment_cost"
     )
 
 with e8:
-    harvesting_cost = st.number_input(
-        "Harvesting expenses (₹)",
-        min_value=0.0,
-        value=0.0,
-        step=1000.0,
-        key="harvesting_cost"
+    harvesting_cost = money_input(
+        "Harvesting expenses (₹)", "harvesting_cost"
     )
 
 with e9:
-    transport_cost = st.number_input(
-        "Transportation expenses (₹)",
-        min_value=0.0,
-        value=0.0,
-        step=1000.0,
-        key="transport_cost"
+    transport_cost = money_input(
+        "Transportation expenses (₹)", "transport_cost"
     )
 
-other_cost = st.number_input(
-    "Miscellaneous expenses (₹)",
-    min_value=0.0,
-    value=0.0,
-    step=1000.0,
-    key="other_cost"
+other_cost = money_input(
+    "Miscellaneous expenses (₹)", "other_cost"
 )
-
-# Calculate operating expenses
 
 operating_expenses = (
     labour_cost
@@ -531,9 +807,7 @@ operating_expenses = (
 
 total_other_expenses = lease_cost + operating_expenses
 
-# Expense summary
-
-expense_table = pd.DataFrame({
+expense_table = money_table({
     "Expense category": [
         "Pond lease allocation",
         "Labour",
@@ -573,32 +847,26 @@ st.dataframe(
 x1, x2 = st.columns(2)
 
 with x1:
-    st.metric(
-        "Total operating expenses",
-        f"₹{operating_expenses:,.2f}"
-    )
+    show_money("Total operating expenses", operating_expenses)
 
 with x2:
-    st.metric(
-        "Lease + operating expenses",
-        f"₹{total_other_expenses:,.2f}"
-    )
+    show_money("Lease + operating expenses", total_other_expenses)
+
 
 # ==========================================
-# 7. TOTAL INVESTMENT
+# 11. TOTAL INVESTMENT
 # ==========================================
 
 total_investment = (
-    seed_cost
-    + total_feed_cost
-    + total_other_expenses
+    seed_cost + total_feed_cost + total_other_expenses
 )
 
+
 # ==========================================
-# 8. PRODUCTION ANALYSIS
+# 12. PRODUCTION ANALYSIS
 # ==========================================
 
-st.header("6. 🐟 Production Analysis")
+st.header("7. 🐟 Production Analysis")
 
 p1, p2, p3, p4 = st.columns(4)
 
@@ -627,6 +895,7 @@ production_table = pd.DataFrame({
     "Seed quantity (kg)": [rohu_seed_kg, catla_seed_kg],
     "Fish stocked": [rohu_count, catla_count],
     "Expected survivors": [rohu_survivors, catla_survivors],
+    "Initial weight (g)": [rohu_initial_weight, catla_initial_weight],
     "Target weight (g)": [rohu_target, catla_target],
     "Expected harvest (kg)": [rohu_harvest, catla_harvest]
 })
@@ -637,30 +906,27 @@ st.dataframe(
     hide_index=True
 )
 
+
 # ==========================================
-# 9. FEED ANALYSIS
+# 13. FEED REQUIREMENTS
 # ==========================================
 
-st.header("7. 🌾 Feed Requirements")
+st.header("8. 🌾 Feed Requirements")
 
-average_daily_feed = total_feed / farming_days
+average_daily_feed = (
+    total_feed / farming_days
+    if farming_days > 0 else 0
+)
 
 f1, f2, f3 = st.columns(3)
 
-f1.metric(
-    "Total feed required",
-    f"{total_feed:,.1f} kg"
-)
-
-f2.metric(
-    "Average feed per day",
-    f"{average_daily_feed:,.2f} kg"
-)
+f1.metric("Planned total feed", f"{total_feed:,.1f} kg")
+f2.metric("Average feed per day", f"{average_daily_feed:,.2f} kg")
 
 f3.metric(
     "Feed cost per kg harvested",
     f"₹{total_feed_cost / total_harvest:,.2f}"
-    if total_harvest > 0 else "₹0"
+    if total_harvest > 0 else "₹0.00"
 )
 
 feed_table = pd.DataFrame({
@@ -675,9 +941,14 @@ feed_table = pd.DataFrame({
         groundnut_cake
     ],
     "Cost (₹)": [
-        commercial_cost,
-        rice_bran_cost,
-        groundnut_cost
+        f"₹{commercial_cost:,.2f}",
+        f"₹{rice_bran_cost:,.2f}",
+        f"₹{groundnut_cost:,.2f}"
+    ],
+    "Cost in words": [
+        amount_in_words(commercial_cost),
+        amount_in_words(rice_bran_cost),
+        amount_in_words(groundnut_cost)
     ]
 })
 
@@ -687,13 +958,14 @@ st.dataframe(
     hide_index=True
 )
 
+
 # ==========================================
-# 10. INVESTMENT ANALYSIS
+# 14. INVESTMENT ANALYSIS
 # ==========================================
 
-st.header("8. 💵 Complete Investment Analysis")
+st.header("9. 💵 Complete Investment Analysis")
 
-investment_table = pd.DataFrame({
+investment_table = money_table({
     "Expense": [
         "Rohu seed",
         "Catla seed",
@@ -738,16 +1010,14 @@ st.dataframe(
     hide_index=True
 )
 
-st.metric(
-    "Total farming investment",
-    f"₹{total_investment:,.2f}"
-)
+show_money("Total farming investment", total_investment)
+
 
 # ==========================================
-# 11. PROFIT ANALYSIS
+# 15. PROFIT ANALYSIS
 # ==========================================
 
-st.header("9. 📊 Expected Profit Analysis")
+st.header("10. 📊 Expected Profit Analysis")
 
 rohu_revenue = rohu_harvest * rohu_selling_price
 catla_revenue = catla_harvest * catla_selling_price
@@ -777,47 +1047,36 @@ profit_margin = (
 
 q1, q2, q3 = st.columns(3)
 
-q1.metric(
-    "Total sales revenue",
-    f"₹{total_revenue:,.2f}"
-)
+with q1:
+    show_money("Total sales revenue", total_revenue)
 
-q2.metric(
-    "Total investment",
-    f"₹{total_investment:,.2f}"
-)
+with q2:
+    show_money("Total investment", total_investment)
 
-q3.metric(
-    "Expected profit / loss",
-    f"₹{total_profit:,.2f}",
-    delta=f"{profit_margin:.2f}% margin"
-)
+with q3:
+    show_money("Expected profit / loss", total_profit)
+    st.caption(f"Profit margin: {profit_margin:.2f}%")
 
 q1, q2, q3 = st.columns(3)
 
-q1.metric(
-    "Profit per harvested fish",
-    f"₹{profit_per_fish:,.2f}"
-)
+with q1:
+    show_money("Profit per harvested fish", profit_per_fish)
 
-q2.metric(
-    "Profit per kg harvested",
-    f"₹{profit_per_kg:,.2f}"
-)
+with q2:
+    show_money("Profit per kg harvested", profit_per_kg)
 
-q3.metric(
-    "Break-even price (blended)",
-    f"₹{break_even_price:,.2f}/kg"
-)
+with q3:
+    show_money("Break-even price (blended)", break_even_price)
+    st.caption("Per kg harvested")
 
-revenue_table = pd.DataFrame({
+revenue_table = money_table({
     "Species": ["Rohu", "Catla"],
     "Harvest (kg)": [rohu_harvest, catla_harvest],
-    "Selling price (₹/kg)": [
+    "Selling price (₹)": [
         rohu_selling_price,
         catla_selling_price
     ],
-    "Sales revenue (₹)": [
+    "Amount (₹)": [
         rohu_revenue,
         catla_revenue
     ]
@@ -838,16 +1097,12 @@ elif total_profit < 0:
 else:
     st.warning("The estimated farming cycle is at break-even.")
 
+
 # ==========================================
-# 12. GOVERNMENT GROWTH REFERENCES
+# 16. GOVERNMENT GROWTH REFERENCES
 # ==========================================
 
-st.header("10. 📈 Government Aquaculture Growth Comparison")
-
-st.write(
-    "The following reference values are planning comparison assumptions "
-    "for major carp culture. Actual results depend on farming conditions."
-)
+st.header("11. 📈 Aquaculture Growth Comparison")
 
 reference_table = pd.DataFrame({
     "Species": ["Rohu", "Catla"],
@@ -858,6 +1113,11 @@ reference_table = pd.DataFrame({
         "Vikaspedia – Production of Major Carps"
     ]
 })
+
+st.write(
+    "These are illustrative comparison assumptions, "
+    "not guaranteed harvest results."
+)
 
 st.dataframe(
     reference_table,
@@ -876,37 +1136,34 @@ st.markdown(
     "(https://nfdb.gov.in/PDF/E%20Publications/9%20Mission%20Fingerling%202017.pdf)"
 )
 
-st.caption(
-    "The 270-day comparison is an illustrative planning assumption, "
-    "not a guaranteed growth period or an exact observed result."
-)
 
 # ==========================================
-# 13. REQUIRED GROWTH SCHEDULE
+# 17. REQUIRED GROWTH SCHEDULE
 # ==========================================
 
-st.header("11. Required Growth Schedule")
+st.header("12. Required Growth Schedule")
+
 
 def required_growth(start_weight, target_weight, days):
 
-    if start_weight <= 0 or target_weight <= start_weight:
+    if (
+        start_weight <= 0
+        or target_weight <= start_weight
+        or days <= 0
+    ):
         return None
 
     sgr = math.log(target_weight / start_weight) / days * 100
 
-    rows = []
-
     milestones = list(range(0, int(days) + 1, 30))
 
-    if milestones[-1] != int(days):
+    if not milestones or milestones[-1] != int(days):
         milestones.append(int(days))
 
-    for day in milestones:
+    rows = []
 
-        weight = (
-            start_weight
-            * math.exp(sgr / 100 * day)
-        )
+    for day in milestones:
+        weight = start_weight * math.exp(sgr / 100 * day)
 
         rows.append({
             "Day": day,
@@ -920,87 +1177,66 @@ if rohu_seed_kg > 0:
 
     st.subheader("Rohu target growth curve")
 
-    rohu_growth = required_growth(
+    result = required_growth(
         rohu_initial_weight,
         rohu_target,
         farming_days
     )
 
-    if rohu_growth:
-
-        st.metric(
-            "Rohu required SGR",
-            f"{rohu_growth[0]:.3f}% per day"
-        )
+    if result:
+        st.metric("Rohu required SGR", f"{result[0]:.3f}% per day")
 
         st.dataframe(
-            rohu_growth[1],
+            result[1],
             use_container_width=True,
             hide_index=True
         )
-
 
 if catla_seed_kg > 0:
 
     st.subheader("Catla target growth curve")
 
-    catla_growth = required_growth(
+    result = required_growth(
         catla_initial_weight,
         catla_target,
         farming_days
     )
 
-    if catla_growth:
-
-        st.metric(
-            "Catla required SGR",
-            f"{catla_growth[0]:.3f}% per day"
-        )
+    if result:
+        st.metric("Catla required SGR", f"{result[0]:.3f}% per day")
 
         st.dataframe(
-            catla_growth[1],
+            result[1],
             use_container_width=True,
             hide_index=True
         )
 
+
 # ==========================================
-# 14. ACTUAL GROWTH MONITORING
+# 18. ACTUAL GROWTH MONITORING
 # ==========================================
 
-st.header("12. Actual Fish Growth Monitoring")
-
-actual_days = st.number_input(
-    "Days completed since stocking",
-    min_value=0,
-    max_value=int(farming_days),
-    value=0,
-    step=15
-)
+st.header("13. Actual Fish Growth Monitoring")
 
 
 def growth_assessment(
     species,
-    seed_quantity,
     start_weight,
     target_weight,
     actual_weight,
-    survival,
     days
 ):
 
-    if seed_quantity <= 0:
-        return
-
-    if days == 0:
-        st.info(
-            f"{species}: Enter a later sampling day to assess growth."
-        )
+    if days <= 0:
+        st.info(f"{species}: Enter a sampling day to assess growth.")
         return
 
     if actual_weight <= 0:
-        st.warning(
-            f"{species}: Enter a valid average sample weight."
-        )
+        st.warning(f"{species}: Enter the actual sample weight.")
+        return
+
+    if target_weight <= start_weight or farming_days <= 0:
+        st.warning(f"{species}: Enter valid target weight and duration.")
         return
 
     required_sgr = (
@@ -1009,8 +1245,7 @@ def growth_assessment(
     )
 
     required_today = (
-        start_weight
-        * math.exp(required_sgr / 100 * days)
+        start_weight * math.exp(required_sgr / 100 * days)
     )
 
     actual_sgr = (
@@ -1018,48 +1253,23 @@ def growth_assessment(
         if actual_weight > start_weight else 0
     )
 
-    st.markdown(f"**{species} growth status**")
-
     a1, a2, a3 = st.columns(3)
 
-    a1.metric(
-        "Actual average weight",
-        f"{actual_weight:.1f} g"
-    )
-
-    a2.metric(
-        "Required weight today",
-        f"{required_today:.1f} g"
-    )
-
-    a3.metric(
-        "Actual SGR",
-        f"{actual_sgr:.3f}%"
-    )
+    a1.metric("Actual average weight", f"{actual_weight:.1f} g")
+    a2.metric("Required weight today", f"{required_today:.1f} g")
+    a3.metric("Actual SGR", f"{actual_sgr:.3f}%")
 
     if actual_weight >= required_today * 0.95:
-        st.success(
-            f"{species}: On track or ahead of target."
-        )
-
+        st.success(f"{species}: On track or ahead of target.")
     elif actual_weight >= required_today * 0.80:
-        st.warning(
-            f"{species}: Slightly behind target."
-        )
-
+        st.warning(f"{species}: Slightly behind target.")
     else:
-        st.error(
-            f"{species}: Significantly behind target."
-        )
+        st.error(f"{species}: Significantly behind target.")
 
     if actual_weight >= target_weight:
-
-        st.success(
-            f"{species}: Target weight reached."
-        )
+        st.success(f"{species}: Target weight reached.")
 
     elif actual_sgr > 0:
-
         remaining = (
             math.log(target_weight / actual_weight)
             / math.log(1 + actual_sgr / 100)
@@ -1073,85 +1283,53 @@ def growth_assessment(
         )
 
         if estimated_total <= farming_days:
-
-            st.success(
-                "Current measured growth rate suggests "
-                "the target may be reached on time."
-            )
-
+            st.success("Current measured growth suggests target may be reached on time.")
         else:
-
-            st.warning(
-                "Current measured growth rate projects "
-                "a later harvest date."
-            )
+            st.warning("Current measured growth projects a later harvest.")
 
     else:
-
-        st.warning(
-            "Growth rate is not positive enough "
-            "to estimate a target date."
-        )
+        st.warning("Growth rate is not positive enough to estimate a target date.")
 
 
 if rohu_seed_kg > 0:
-
-    rohu_actual_weight = st.number_input(
-        "Rohu current average sample weight (g)",
-        min_value=1.0,
-        value=float(rohu_initial_weight),
-        step=10.0
-    )
-
     growth_assessment(
         "Rohu",
-        rohu_seed_kg,
         rohu_initial_weight,
         rohu_target,
-        rohu_actual_weight,
-        rohu_survival,
+        actual_rohu_weight,
         actual_days
     )
-
 
 if catla_seed_kg > 0:
-
-    catla_actual_weight = st.number_input(
-        "Catla current average sample weight (g)",
-        min_value=1.0,
-        value=float(catla_initial_weight),
-        step=10.0
-    )
-
     growth_assessment(
         "Catla",
-        catla_seed_kg,
         catla_initial_weight,
         catla_target,
-        catla_actual_weight,
-        catla_survival,
+        actual_catla_weight,
         actual_days
     )
 
+
 # ==========================================
-# 15. IMPORTANT NOTES
+# 19. IMPORTANT FARMING NOTES
 # ==========================================
 
-st.header("13. Important Farming Notes")
+st.header("14. Important Farming Notes")
 
 st.warning("""
-1. Growth estimates are planning calculations, not guaranteed results.
-2. Rohu and Catla have different feeding habits and growth patterns.
-3. The same FCR is currently applied to both species.
-4. Actual FCR depends on feed quality, fish health and pond conditions.
-5. Fish mortality timing and feed wastage can change actual feed use.
-6. Lease allocation is an accounting estimate based on area and time.
-7. Enter all expenses to get a realistic profit estimate.
-8. Sample fish regularly and update actual average weight.
-9. Monitor dissolved oxygen, pH, temperature and fish health.
-10. Do not use a research benchmark as a guaranteed pond growth prediction.
+1. All numeric input fields start at zero.
+2. Estimated FCR values are planning assumptions.
+3. Actual FCR is calculated from actual feed consumed and measured biomass gain.
+4. Actual feed and biomass gain must refer to the same period.
+5. The same survival percentage is used to estimate surviving fish.
+6. Feed wastage and mortality timing can change actual FCR.
+7. Growth estimates are not guaranteed results.
+8. Monitor dissolved oxygen, pH, temperature and fish health.
+9. Enter all expenses to calculate realistic profit.
+10. Consult a fisheries expert for disease diagnosis and treatment.
 """)
 
 st.caption(
-    "AquaAI Version 7.1 | Rohu + Catla Farming Calculator"
+    "AquaAI Version 7.3 | Automatic Estimated FCR | Actual FCR | "
+    "Indian Currency Words | Rohu + Catla"
 )
