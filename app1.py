@@ -1187,7 +1187,7 @@ elif actual_sgr > 0:
                 "a later harvest date."
             )
 
-    else:
+       else:
 
         st.warning(
             "Growth rate is not positive enough "
