@@ -977,7 +977,6 @@ st.markdown(
     unsafe_allow_html=True
 )
 
-)
 
 st.caption(
     "The 270-day comparison is an illustrative planning assumption, "
