@@ -8,6 +8,60 @@ import pandas as pd
 # ROHU + CATLA FARMING CALCULATOR
 # ==========================================
 
+def number_to_indian_words(number):
+    number = int(round(number))
+
+    if number == 0:
+        return "Zero Rupees Only"
+
+    ones = [
+        "", "One", "Two", "Three", "Four", "Five",
+        "Six", "Seven", "Eight", "Nine", "Ten",
+        "Eleven", "Twelve", "Thirteen", "Fourteen",
+        "Fifteen", "Sixteen", "Seventeen", "Eighteen",
+        "Nineteen"
+    ]
+
+    tens = [
+        "", "", "Twenty", "Thirty", "Forty",
+        "Fifty", "Sixty", "Seventy", "Eighty", "Ninety"
+    ]
+
+    def under_thousand(n):
+        words = []
+
+        if n >= 100:
+            words.extend([ones[n // 100], "Hundred"])
+            n %= 100
+
+        if n >= 20:
+            words.append(tens[n // 10])
+            n %= 10
+
+        if n > 0:
+            words.append(ones[n])
+
+        return " ".join(words)
+
+    parts = []
+
+    for value, name in [
+        (10000000, "Crore"),
+        (100000, "Lakh"),
+        (1000, "Thousand"),
+        (1, "")
+    ]:
+        if number >= value:
+            quotient = number // value
+            number %= value
+
+            if value == 1:
+                parts.append(under_thousand(quotient))
+            else:
+                parts.append(under_thousand(quotient) + " " + name)
+
+    return " ".join(parts) + " Rupees Only"
+
 st.set_page_config(
     page_title="AquaAI Fish Farming",
     page_icon="🐟",
