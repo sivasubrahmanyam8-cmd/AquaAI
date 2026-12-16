@@ -1123,17 +1123,17 @@ st.markdown(""" <style>  /* Main application background */ .stApp {     backgrou
 
 a1, a2, a3 = st.columns(3)
 
-    a1.metric(
+a1.metric(
         "Actual average weight",
         f"{actual_weight:.1f} g"
     )
 
-    a2.metric(
+a2.metric(
         "Required weight today",
         f"{required_today:.1f} g"
     )
 
-    a3.metric(
+a3.metric(
         "Actual SGR",
         f"{actual_sgr:.3f}%"
     )
