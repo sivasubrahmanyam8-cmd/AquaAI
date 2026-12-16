@@ -1138,28 +1138,28 @@ a3.metric(
         f"{actual_sgr:.3f}%"
     )
 
-    if actual_weight >= required_today * 0.95:
+if actual_weight >= required_today * 0.95:
         st.success(
             f"{species}: On track or ahead of target."
         )
 
-    elif actual_weight >= required_today * 0.80:
+elif actual_weight >= required_today * 0.80:
         st.warning(
             f"{species}: Slightly behind target."
         )
 
-    else:
+else:
         st.error(
             f"{species}: Significantly behind target."
         )
 
-    if actual_weight >= target_weight:
+if actual_weight >= target_weight:
 
         st.success(
             f"{species}: Target weight reached."
         )
 
-    elif actual_sgr > 0:
+elif actual_sgr > 0:
 
         remaining = (
             math.log(target_weight / actual_weight)
